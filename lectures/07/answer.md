@@ -79,43 +79,37 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 
-- やったこと：初回デプロイ後、ログ・401 応答・`terraform state list`・Terraform のファイルを確認し、動作・公開範囲・構成を整理。
-- ログのトークン数と料金ページの単価から推論の月額を試算した。
+- どこまで進んだか：基礎・実装
+- やったこと：初回デプロイ後、ログ・401 応答・`terraform state list`・Terraform のファイルを確認し、動作・公開範囲・構成を整理。ログのトークン数と料金ページの単価から推論の月額を試算した。実装では、モデルを Nova Micro に変えて plan の差分を読み、同じ質問で比べてから元に戻した。
 - 基礎の記録：
-  - 動作：2026-12-06 23:59（JST）に画面から質問し、回答を確認。ログの `Using model:` は `us.amazon.nova-lite-v1:0`（共有 Bedrock への - 切り替えなし）。`usage` は入力 10・出力 184・合計 194 トークン、`stopReason` は `end_turn`。`REPORT` は Duration 3,696 ms
-  - （Billed 4,025 ms、コールドスタートの Init Duration 329 ms を含む）、メモリ 128 MB 中 90 MB 使用。
+  - 動作：2026-12-06 23:59（JST）に画面から質問し、回答を確認。ログの `Using model:` は `us.amazon.nova-lite-v1:0`（共有 Bedrock への切り替えなし）。`usage` は入力 10・出力 184・合計 194 トークン、`stopReason` は `end_turn`。`REPORT` は Duration 3,696 ms（Billed 4,025 ms、コールドスタートの Init Duration 329 ms を含む）、メモリ 128 MB 中 90 MB 使用。
   - 公開範囲：
-    - 画面の URL（CloudFront）は、URL を知っていれば誰でも開けるが、チャットの利用にはログインが必要。S3 バケットは一般公開を禁止し、
-    - CloudFront（OAC）からのみ読める。
-    - API（`/chat` の POST）は Cognito のトークンが必要で、ログインせずに curl で呼ぶと 401（API Gateway の Cognito オーソライザーで
-    - 拒否され、Lambda は呼ばれない）。CORS のプリフライト（OPTIONS）だけは認証なし。
-    - サインアップは `allow_admin_create_user_only = true` で無効。`allowed_emails` のアドレスだけを Terraform が作成し、そのアドレス- だけがログインできる。
+    - 画面の URL（CloudFront）は、URL を知っていれば誰でも開けるが、チャットの利用にはログインが必要。S3 バケットは一般公開を禁止し、CloudFront（OAC）からのみ読める。
+    - API（`/chat` の POST）は Cognito のトークンが必要で、ログインせずに curl で呼ぶと 401（API Gateway の Cognito オーソライザーで拒否され、Lambda は呼ばれない）。CORS のプリフライト（OPTIONS）だけは認証なし。
+    - サインアップは `allow_admin_create_user_only = true` で無効。`allowed_emails` のアドレスだけを Terraform が作成し、そのアドレスだけがログインできる。
     - ログインしないと、質問の送信（Bedrock の呼び出し）が一切できない。
   - 構成（`terraform state list` で確認。リソースは 36 個）：
     - 画面の配信：`aws_cloudfront_distribution.website`、`aws_cloudfront_origin_access_control.website`
-    - 画面ファイルの保存：`aws_s3_bucket.website`、`aws_s3_bucket_policy.website`、`aws_s3_bucket_public_access_block.website`、
-    -`aws_s3_bucket_cors_configuration.website`、`aws_s3_object.frontend[...]`（ビルドしたファイルごと）・`index_html`・`config_js`
+    - 画面ファイルの保存：`aws_s3_bucket.website`、`aws_s3_bucket_policy.website`、`aws_s3_bucket_public_access_block.website`、`aws_s3_bucket_cors_configuration.website`、`aws_s3_object.frontend[...]`（ビルドしたファイルごと）・`index_html`・`config_js`
     - 利用者の認証：`aws_cognito_user_pool.chatbot`、`aws_cognito_user_pool_client.chatbot`、`aws_cognito_user.allowed[0]`
-    - API の入口：`aws_api_gateway_rest_api.chatbot`、`aws_api_gateway_resource.chat`、`aws_api_gateway_method`・`integration`
-    -（POST と OPTIONS）、`aws_api_gateway_authorizer.cognito`、`aws_api_gateway_deployment.chatbot`、`aws_api_gateway_stage.
-    - prod`、`aws_api_gateway_gateway_response.cors`
+    - API の入口：`aws_api_gateway_rest_api.chatbot`、`aws_api_gateway_resource.chat`、`aws_api_gateway_method`・`integration`（POST と OPTIONS）、`aws_api_gateway_authorizer.cognito`、`aws_api_gateway_deployment.chatbot`、`aws_api_gateway_stage.prod`、`aws_api_gateway_gateway_response.cors`
     - アプリの処理：`aws_lambda_function.chat`、`aws_lambda_permission.api_gateway`、`aws_iam_role.chat_lambda`
-    - 回答の生成（権限）：`aws_iam_role_policy.chat_lambda_bedrock`（`bedrock:InvokeModel`・`InvokeModelWithResponseStream`、共有ロ- ールへの `sts:AssumeRole`）
+    - 回答の生成（権限）：`aws_iam_role_policy.chat_lambda_bedrock`（`bedrock:InvokeModel`・`InvokeModelWithResponseStream`、共有ロールへの `sts:AssumeRole`）
     - ログ：`aws_cloudwatch_log_group.chat_lambda`、`aws_iam_role_policy_attachment.chat_lambda_basic`
   - 月額試算（推論）：
-    - 前提：利用者 100 人 × 1 日 10 回 × 20 日 = 月 20,000 回。1 回あたり入力 10・出力 184 トークン（ログの実測。会話履歴なしの 1 往
-    - 復）。
+    - 前提：利用者 100 人 × 1 日 10 回 × 20 日 = 月 20,000 回。1 回あたり入力 10・出力 184 トークン（ログの実測。会話履歴なしの 1 往復）。
     - 単価：Nova Lite（us-east-1、オンデマンド）入力 0.06 ドル／100 万トークン、出力 0.24 ドル／100 万トークン（Amazon Nova の料金ページの Standard ティアの表で確認）。
     - 1 回あたり：10 × 0.06／10^6 + 184 × 0.24／10^6 ≒ 0.0000448 ドル。月額：20,000 回 × 0.0000448 ≒ 約 0.90 ドル。
     - 会話を続けると履歴が入力に加わる。平均で入力 500・出力 200 トークンと仮定すると約 1.56 ドル。出力単価が入力の 4 倍なので、費用は出力トークン数に強く依存する。
-    - 推論以外（Lambda・API Gateway・CloudFront・S3・CloudWatch Logs）にも利用量に応じた料金がかかる。この利用量では推論と同程度以下と見込むが、無料利用枠の条件は- 各サービスの料金ページで別に確認する。
-- AI ツールを使った箇所と、自分で確かめた範囲：手順の確認、記録の下書き・整理、試算の計算に Claude を使用。コマンドの実行と結果（plan・apply・401・ログ・state
-      list）、画面での動作、料金ページの単価は自分で確認した。
-- 気づき・疑問： - 料金ページよりNova Lite と Nova 2 Lite では単価が大きく異なる。
+    - 推論以外（Lambda・API Gateway・CloudFront・S3・CloudWatch Logs）にも利用量に応じた料金がかかる。この利用量では推論と同程度以下と見込むが、無料利用枠の条件は各サービスの料金ページで別に確認する。
+- AI ツールを使った箇所と、自分で確かめた範囲：手順の確認、記録の下書き・整理、試算の計算に Claude を使用。コマンドの実行と結果（plan・apply・401・ログ・state list）、画面での動作、料金ページの単価は自分で確認した。
+- 気づき・疑問：
+  - 料金ページでは Nova Lite と Nova 2 Lite の単価が大きく異なる。
   - 出力単価が入力の 4 倍なので、入力よりも回答の長さが費用に影響する。
-  - 画面の URL 公開範囲は「URL」「API」「登録」に分けて考えた。
-  - 疑問：会話を続けると履歴が毎回入力に加わるので、会話に上限を設けるべきである。
+  - 画面の公開範囲は「URL」「API」「登録」に分けて考えた。
+  - 疑問：会話を続けると履歴が毎回入力に加わるので、会話に上限を設けるべきではないか。
+   
+
 
 ### 実装 の記録
 
