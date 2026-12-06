@@ -4,23 +4,76 @@
 
 <!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
 
-- STEP 3 の plan の最後の行：
+- STEP 3 の plan の最後の行：Plan: 36 to add, 0 to change, 0 to destroy.
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
 
 ```text
+  # aws_lambda_function.chat will be created
+  + resource "aws_lambda_function" "chat" {
+      + architectures                  = (known after apply)
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + filename                       = "./.build/chat_lambda.zip"
+      + function_name                  = "simplechat-chat"
+      + handler                        = "index.lambda_handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 128
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-1"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.14"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "Environment" = "Dev"
+          + "ManagedBy"   = "Terraform"
+          + "Project"     = "simplechat"
+        }
+      + timeout                        = 30
+      + version                        = (known after apply)
 
+      + environment {
+          + variables = {
+              + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+            }
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config (known after apply)
+
+      + tracing_config (known after apply)
+    }
 ```
 
-- STEP 4 の apply の最後の行：
-- STEP 4 の `cloudfront_distribution_id`：
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
+- STEP 4 の apply の最後の行：Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
+- STEP 4 の `cloudfront_distribution_id`：EEYGN7DKZE8RE
+- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：HTTP/2 401
 - STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
 
 ```text
-
+2026-12-06T14:59:27.541000+00:00 2026/12/06/[$LATEST]3f58ba8e41884a39afdd23572997170f Using model: us.amazon.nova-lite-v1:0
+2026-12-06T14:59:29.529000+00:00 2026/12/06/[$LATEST]3f58ba8e41884a39afdd23572997170f Bedrock response: {"output": {"message": {"content": [{"text": "日野市は日本の東京都に位置する都市です。…（略）…"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 10, "outputTokens": 184, "totalTokens": 194, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-06T14:59:29.542000+00:00 2026/12/06/[$LATEST]3f58ba8e41884a39afdd23572997170f REPORT RequestId: b309acc4-5b94-49b7-bdce-834adb0e3175    Duration: 3696.01 ms      Billed Duration: 4025 ms        Memory Size: 128 MB     Max Memory Used: 90 MB  Init Duration: 328.83 ms
 ```
 
 - 気づき・疑問：
+  - 自分のアカウントの Bedrock で動作した（共有 Bedrock への切り替えの行はなし）。1 回の質問は入力 10・出力 184 トークンで、出力が大半を占めた。
+  - 初回の呼び出しはコールドスタートで Init Duration 約 0.33 秒が加わり、全体は約 3.7 秒。メモリは 128 MB 中 90 MB を使用。
+  - ログインせずに API を呼ぶと 401 が返り、API Gateway の段階で Cognito 認証により止められることを確認した（Lambda のログには出ない）。
+  - 「日野市はどこ？」への回答に、隣接自治体や寺社名など事実と異なる内容が含まれていた。デプロイが正しくても回答の正確さは保証されないため、評価やグラウンディングが別に必要だと感じた。
+  - 最初、tfvars の allowed_emails を保存し忘れて plan が validation エラーで止まった。変数の検証で、例の値のまま適用することを防げていた。
 
 ## 宿題
 
