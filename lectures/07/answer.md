@@ -112,16 +112,41 @@
     - 推論以外（Lambda・API Gateway・CloudFront・S3・CloudWatch Logs）にも利用量に応じた料金がかかる。この利用量では推論と同程度以下と見込むが、無料利用枠の条件は- 各サービスの料金ページで別に確認する。
 - AI ツールを使った箇所と、自分で確かめた範囲：手順の確認、記録の下書き・整理、試算の計算に Claude を使用。コマンドの実行と結果（plan・apply・401・ログ・state
       list）、画面での動作、料金ページの単価は自分で確認した。
-- 気づき・疑問：
+- 気づき・疑問： - 料金ページよりNova Lite と Nova 2 Lite では単価が大きく異なる。
+  - 出力単価が入力の 4 倍なので、入力よりも回答の長さが費用に影響する。
+  - 画面の URL 公開範囲は「URL」「API」「登録」に分けて考えた。
+  - 疑問：会話を続けると履歴が毎回入力に加わるので、会話に上限を設けるべきである。
 
 ### 実装 の記録
 
-<!-- 実装まで進んだら書きます。 -->
+- 変更したところと理由：`terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` から `us.amazon.nova-micro-v1:0` に変更（1 か所）。理由は、より安いテキスト専用モデルに変えたときに、短い質問への回答の質・トークン数・応答時間・費用がどう変わるかを確かめるため。単価（Amazon Nova の料金ページ、Standard ティア）は Nova Lite が入力 0.06・出力 0.24 ドル、Nova Micro が入力 0.035・出力 0.14 ドル（100 万トークンあたり）。
+- plan の差分（最後の行と、変わるリソース）：`Plan: 0 to add, 1 to change, 0 to destroy.` 変わるのは `aws_lambda_function.chat` の環境変数 `MODEL_ID` だけ（update in-place。ほかの 32 属性と `SHARED_BEDROCK_ROLE_ARN` は変化なし）。出力の `model_id` も変わる。
 
-- 変更したところと理由：
-- plan の差分（最後の行と、変わるリソース）：
-- 変更の前後の結果（同じ質問での違い）：
-- 戻し方と、戻した結果：
+```text
+  # aws_lambda_function.chat will be updated in-place
+  ~ resource "aws_lambda_function" "chat" {
+        # (32 unchanged attributes hidden)
+      ~ environment {
+          ~ variables = {
+              ~ "MODEL_ID"                = "us.amazon.nova-lite-v1:0" -> "us.amazon.nova-micro-v1:0"
+                # (1 unchanged element hidden)
+        # (3 unchanged blocks hidden)
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+- 変更の前後の結果（同じ質問での違い）：「会話をクリア」してから「日本の首都はどこですか？1文で答えて」を送って比べた。
+
+  | | Nova Lite（変更前） | Nova Micro（変更後） |
+  |---|---|---|
+  | `Using model:` | us.amazon.nova-lite-v1:0 | us.amazon.nova-micro-v1:0 |
+  | 回答 | 日本の首都は東京です。 | 日本の首都は東京です。 |
+  | トークン（入力・出力） | 12・8 | 12・8 |
+  | Duration（コールドスタート込み） | 2,583 ms（Init 385 ms） | 2,457 ms（Init 335 ms） |
+  | 1 回あたりの推論費用 | 2.64×10^-6 ドル | 1.54×10^-6 ドル（約 42% 減） |
+
+  - この短い質問では、回答とトークン数は同じで、費用だけが下がった。応答時間の差は 1 回ずつの測定でばらつきの範囲と考えられ、速さの違いは判断できない。長い回答や複雑な質問での質の差は、今回は確かめていない。
+  - 変更前の最初の測定では、前の会話の履歴が入力に含まれて入力 210 トークンになった。比較の前に会話をクリアして条件をそろえる必要があった。
+- 戻し方と、戻した結果：`terraform.tfvars` は Git 管理外のため、`model_id` を手で `us.amazon.nova-lite-v1:0` に書き戻し、`terraform plan -out=day7.tfplan`（`Plan: 0 to add, 1 to change, 0 to destroy.`、`MODEL_ID` が micro から lite へ）→ `terraform apply day7.tfplan` で適用。`terraform output model_id` が `us.amazon.nova-lite-v1:0` に戻り、ログの `Using model:` も `us.amazon.nova-lite-v1:0` に戻ったことを確認した。tfvars を書き戻しただけでは AWS 側は変わらず、apply するまで micro のままだった（ログで確認）。
 
 ### 発展1 の記録
 
